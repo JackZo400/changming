@@ -1,0 +1,36 @@
+domain py_twisted: 1000000 bytes train=984000 val=16000
+domain c_headers: 1000000 bytes train=984000 val=16000
+domain py_numpy: 1000000 bytes train=984000 val=16000
+  [A2] stage 1/3 = py_twisted train=984000 val=16000
+    ep 1/10 loss=2.0092 bpc=2.8987 theta=11.160 w=148
+    ep 2/10 loss=1.4675 bpc=2.1171 theta=11.640 w=232
+    ep 3/10 loss=1.3160 bpc=1.8986 theta=12.000 w=315
+    ep 4/10 loss=1.2074 bpc=1.7419 theta=12.000 w=395
+    ep 5/10 loss=1.2402 bpc=1.7892 theta=12.600 w=480
+    ep 6/10 loss=1.1757 bpc=1.6962 theta=12.120 w=556
+    ep 7/10 loss=1.1782 bpc=1.6998 theta=12.120 w=636
+    ep 8/10 loss=0.9919 bpc=1.4310 theta=12.240 w=717
+    ep 9/10 loss=1.0905 bpc=1.5733 theta=12.360 w=798
+    ep 10/10 loss=1.1554 bpc=1.6669 theta=12.960 w=883
+  [A2] stage 2/3 = c_headers train=984000 val=16000 replay=1dom
+    ep 1/10 loss=1.5194 bpc=2.1920 theta=12.960 w=963
+    ep 2/10 loss=1.3331 bpc=1.9232 theta=12.960 w=984
+    ep 3/10 loss=1.3266 bpc=1.9139 theta=13.080 w=984
+    ep 4/10 loss=1.3174 bpc=1.9007 theta=12.720 w=984
+    ep 5/10 loss=1.2927 bpc=1.8650 theta=13.320 w=984
+    ep 6/10 loss=1.2335 bpc=1.7796 theta=13.320 w=984
+    ep 7/10 loss=1.2659 bpc=1.8263 theta=13.200 w=984
+    ep 8/10 loss=1.1813 bpc=1.7043 theta=12.840 w=984
+    ep 9/10 loss=1.1701 bpc=1.6881 theta=13.680 w=984
+    ep 10/10 loss=1.0948 bpc=1.5795 theta=13.560 w=984
+  [A2] stage 3/3 = py_numpy train=984000 val=16000 replay=2dom
+    ep 1/10 loss=1.4517 bpc=2.0944 theta=14.040 w=984
+    ep 2/10 loss=1.3385 bpc=1.9310 theta=13.680 w=984
+    ep 3/10 loss=1.3441 bpc=1.9391 theta=13.200 w=984
+    ep 4/10 loss=1.2758 bpc=1.8406 theta=12.960 w=984
+    ep 5/10 loss=1.2671 bpc=1.8280 theta=12.600 w=984
+    ep 6/10 loss=1.2630 bpc=1.8221 theta=12.960 w=984
+    ep 7/10 loss=1.2790 bpc=1.8452 theta=12.600 w=984
+    ep 8/10 loss=1.1527 bpc=1.6629 theta=13.200 w=984
+    ep 9/10 loss=1.2549 bpc=1.8105 theta=13.200 w=984
+    ep 10/10 loss=1.3083 bpc=1.8874 theta=13.560 w=984

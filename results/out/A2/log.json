@@ -1,0 +1,115 @@
+{
+ "arm": "A2",
+ "seed": 20261202,
+ "cfg": {
+  "B": 64,
+  "epochs": 10,
+  "lr": 0.003,
+  "S": 2500,
+  "rho": 0.0001
+ },
+ "stages": [
+  {
+   "stage": "py_twisted",
+   "sec": 162.9,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 2.0415,
+     "bpc_mem": 2.6533
+    }
+   ],
+   "theta": 12.12,
+   "written": 876,
+   "budget_rejected": 44217,
+   "evicted": 0,
+   "slots": 876
+  },
+  {
+   "stage": "c_headers",
+   "sec": 162.2,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 3.6069,
+     "bpc_mem": 4.2099
+    },
+    {
+     "domain": "c_headers",
+     "bpc": 1.3128,
+     "bpc_mem": 1.9279
+    }
+   ],
+   "theta": 12.96,
+   "written": 984,
+   "budget_rejected": 45778,
+   "evicted": 0,
+   "slots": 984
+  },
+  {
+   "stage": "py_numpy",
+   "sec": 163.1,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 2.9157,
+     "bpc_mem": 3.5221
+    },
+    {
+     "domain": "c_headers",
+     "bpc": 3.5901,
+     "bpc_mem": 4.193
+    },
+    {
+     "domain": "py_numpy",
+     "bpc": 1.5997,
+     "bpc_mem": 2.2118
+    }
+   ],
+   "theta": 12.72,
+   "written": 984,
+   "budget_rejected": 47030,
+   "evicted": 0,
+   "slots": 984
+  }
+ ],
+ "gate": [],
+ "matrix": [
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 2.0415,
+    "bpc_mem": 2.6533
+   }
+  ],
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 3.6069,
+    "bpc_mem": 4.2099
+   },
+   {
+    "domain": "c_headers",
+    "bpc": 1.3128,
+    "bpc_mem": 1.9279
+   }
+  ],
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 2.9157,
+    "bpc_mem": 3.5221
+   },
+   {
+    "domain": "c_headers",
+    "bpc": 3.5901,
+    "bpc_mem": 4.193
+   },
+   {
+    "domain": "py_numpy",
+    "bpc": 1.5997,
+    "bpc_mem": 2.2118
+   }
+  ]
+ ]
+}

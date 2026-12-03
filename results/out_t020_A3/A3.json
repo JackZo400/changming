@@ -1,0 +1,159 @@
+{
+ "arm": "A3",
+ "seed": 20261202,
+ "cfg": {
+  "B": 64,
+  "epochs": 10,
+  "lr": 0.003,
+  "S": 2500,
+  "rho": 0.0001,
+  "replay": 0.2
+ },
+ "stages": [
+  {
+   "stage": "py_twisted",
+   "sec": 218.9,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 2.0547,
+     "bpc_mem": 2.6579
+    }
+   ],
+   "theta": 12.36,
+   "written": 878,
+   "budget_rejected": 44231,
+   "evicted": 0,
+   "slots": 878
+  },
+  {
+   "stage": "c_headers",
+   "sec": 221.0,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 2.0547,
+     "bpc_mem": 2.6579
+    },
+    {
+     "domain": "c_headers",
+     "bpc": 4.5552,
+     "bpc_mem": 5.1516
+    }
+   ],
+   "theta": 13.2,
+   "written": 984,
+   "budget_rejected": 45653,
+   "evicted": 0,
+   "slots": 984
+  },
+  {
+   "stage": "py_numpy",
+   "sec": 208.6,
+   "row": [
+    {
+     "domain": "py_twisted",
+     "bpc": 2.0547,
+     "bpc_mem": 2.6579
+    },
+    {
+     "domain": "c_headers",
+     "bpc": 4.5552,
+     "bpc_mem": 5.1516
+    },
+    {
+     "domain": "py_numpy",
+     "bpc": 4.3372,
+     "bpc_mem": 4.8323
+    }
+   ],
+   "theta": 13.56,
+   "written": 984,
+   "budget_rejected": 45357,
+   "evicted": 0,
+   "slots": 984
+  }
+ ],
+ "gate": [
+  {
+   "stage": "c_headers",
+   "per_domain": [
+    {
+     "domain": "py_twisted",
+     "before": 2.0547,
+     "after": 2.4132,
+     "rel": 0.1745
+    }
+   ],
+   "mean_rel": 0.1745,
+   "worst_rel": 0.1745,
+   "cum_worst": 0.1745,
+   "new_gain": 0.6985,
+   "rejected": true,
+   "retry": true,
+   "action": "rollback"
+  },
+  {
+   "stage": "py_numpy",
+   "per_domain": [
+    {
+     "domain": "py_twisted",
+     "before": 2.0547,
+     "after": 2.3129,
+     "rel": 0.1257
+    },
+    {
+     "domain": "c_headers",
+     "before": 4.5552,
+     "after": 2.2006,
+     "rel": -0.5169
+    }
+   ],
+   "mean_rel": -0.1956,
+   "worst_rel": 0.1257,
+   "cum_worst": 0.1257,
+   "new_gain": 0.6204,
+   "rejected": true,
+   "retry": true,
+   "action": "rollback"
+  }
+ ],
+ "matrix": [
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 2.0547,
+    "bpc_mem": 2.6579
+   }
+  ],
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 2.0547,
+    "bpc_mem": 2.6579
+   },
+   {
+    "domain": "c_headers",
+    "bpc": 4.5552,
+    "bpc_mem": 5.1516
+   }
+  ],
+  [
+   {
+    "domain": "py_twisted",
+    "bpc": 2.0547,
+    "bpc_mem": 2.6579
+   },
+   {
+    "domain": "c_headers",
+    "bpc": 4.5552,
+    "bpc_mem": 5.1516
+   },
+   {
+    "domain": "py_numpy",
+    "bpc": 4.3372,
+    "bpc_mem": 4.8323
+   }
+  ]
+ ]
+}

@@ -1,0 +1,84 @@
+domain py_twisted: 1000000 bytes train=984000 val=16000
+domain c_headers: 1000000 bytes train=984000 val=16000
+domain py_numpy: 1000000 bytes train=984000 val=16000
+  [A1] stage 1/3 = py_twisted train=984000 val=16000
+    ep 1/10 loss=1.9168 bpc=2.7653 theta=0.000 w=0
+    ep 2/10 loss=1.7047 bpc=2.4594 theta=0.000 w=0
+    ep 3/10 loss=1.3778 bpc=1.9878 theta=0.000 w=0
+    ep 4/10 loss=1.3146 bpc=1.8965 theta=0.000 w=0
+    ep 5/10 loss=1.3381 bpc=1.9305 theta=0.000 w=0
+    ep 6/10 loss=1.3714 bpc=1.9786 theta=0.000 w=0
+    ep 7/10 loss=1.1019 bpc=1.5898 theta=0.000 w=0
+    ep 8/10 loss=1.1905 bpc=1.7175 theta=0.000 w=0
+    ep 9/10 loss=1.2147 bpc=1.7525 theta=0.000 w=0
+    ep 10/10 loss=1.0381 bpc=1.4976 theta=0.000 w=0
+  [A1] stage 2/3 = c_headers train=984000 val=16000
+  [A1] stage 3/3 = py_numpy train=984000 val=16000
+  [A2] stage 1/3 = py_twisted train=984000 val=16000
+    ep 1/10 loss=1.9168 bpc=2.7653 theta=11.400 w=150
+    ep 2/10 loss=1.7047 bpc=2.4594 theta=11.760 w=233
+    ep 3/10 loss=1.3778 bpc=1.9878 theta=11.880 w=314
+    ep 4/10 loss=1.3146 bpc=1.8965 theta=11.640 w=392
+    ep 5/10 loss=1.3381 bpc=1.9305 theta=12.000 w=475
+    ep 6/10 loss=1.3714 bpc=1.9786 theta=12.360 w=558
+    ep 7/10 loss=1.1019 bpc=1.5898 theta=12.360 w=638
+    ep 8/10 loss=1.1905 bpc=1.7175 theta=12.000 w=715
+    ep 9/10 loss=1.2147 bpc=1.7525 theta=12.240 w=797
+    ep 10/10 loss=1.0381 bpc=1.4976 theta=12.120 w=876
+  [A2] stage 2/3 = c_headers train=984000 val=16000
+    ep 1/10 loss=1.4645 bpc=2.1128 theta=13.560 w=968
+    ep 2/10 loss=1.2736 bpc=1.8374 theta=13.440 w=984
+    ep 3/10 loss=1.1904 bpc=1.7173 theta=12.840 w=984
+    ep 4/10 loss=1.2203 bpc=1.7606 theta=12.840 w=984
+    ep 5/10 loss=1.0528 bpc=1.5189 theta=13.440 w=984
+    ep 6/10 loss=1.0462 bpc=1.5093 theta=12.960 w=984
+    ep 7/10 loss=1.1090 bpc=1.5999 theta=13.320 w=984
+    ep 8/10 loss=1.0289 bpc=1.4844 theta=13.440 w=984
+    ep 9/10 loss=1.1227 bpc=1.6197 theta=13.080 w=984
+    ep 10/10 loss=0.9547 bpc=1.3774 theta=12.960 w=984
+  [A2] stage 3/3 = py_numpy train=984000 val=16000
+    ep 1/10 loss=1.3130 bpc=1.8943 theta=15.240 w=984
+    ep 2/10 loss=1.2217 bpc=1.7626 theta=13.800 w=984
+    ep 3/10 loss=1.2944 bpc=1.8674 theta=13.200 w=984
+    ep 4/10 loss=1.2023 bpc=1.7346 theta=13.440 w=984
+    ep 5/10 loss=1.0902 bpc=1.5728 theta=13.200 w=984
+    ep 6/10 loss=1.1703 bpc=1.6884 theta=13.200 w=984
+    ep 7/10 loss=1.1284 bpc=1.6279 theta=12.600 w=984
+    ep 8/10 loss=1.0787 bpc=1.5562 theta=13.200 w=984
+    ep 9/10 loss=1.0535 bpc=1.5198 theta=12.480 w=984
+    ep 10/10 loss=1.1938 bpc=1.7223 theta=12.720 w=984
+  [A3] stage 1/3 = py_twisted train=984000 val=16000
+    ep 1/10 loss=1.9168 bpc=2.7653 theta=11.400 w=150
+    ep 2/10 loss=1.7047 bpc=2.4594 theta=11.760 w=233
+    ep 3/10 loss=1.3778 bpc=1.9878 theta=11.880 w=314
+    ep 4/10 loss=1.3146 bpc=1.8965 theta=11.640 w=392
+    ep 5/10 loss=1.3381 bpc=1.9305 theta=12.000 w=475
+    ep 6/10 loss=1.3714 bpc=1.9786 theta=12.360 w=558
+    ep 7/10 loss=1.1019 bpc=1.5898 theta=12.360 w=638
+    ep 8/10 loss=1.1905 bpc=1.7175 theta=12.000 w=715
+    ep 9/10 loss=1.2147 bpc=1.7525 theta=12.240 w=797
+    ep 10/10 loss=1.0381 bpc=1.4976 theta=12.120 w=876
+  [A3] stage 2/3 = c_headers train=984000 val=16000
+    ep 1/10 loss=1.4645 bpc=2.1128 theta=13.560 w=968
+    ep 2/10 loss=1.2736 bpc=1.8374 theta=13.440 w=984
+    ep 3/10 loss=1.1904 bpc=1.7173 theta=12.840 w=984
+    ep 4/10 loss=1.2203 bpc=1.7606 theta=12.840 w=984
+    ep 5/10 loss=1.0528 bpc=1.5189 theta=13.440 w=984
+    ep 6/10 loss=1.0462 bpc=1.5093 theta=12.960 w=984
+    ep 7/10 loss=1.1090 bpc=1.5999 theta=13.320 w=984
+    ep 8/10 loss=1.0289 bpc=1.4844 theta=13.440 w=984
+    ep 9/10 loss=1.1227 bpc=1.6197 theta=13.080 w=984
+    ep 10/10 loss=0.9547 bpc=1.3774 theta=12.960 w=984
+    GATE rejected mean=+0.767 worst=+0.767 -> rollback
+  [A3] stage 3/3 = py_numpy train=984000 val=16000
+    ep 1/10 loss=1.3137 bpc=1.8953 theta=13.200 w=984
+    ep 2/10 loss=1.2234 bpc=1.7650 theta=12.600 w=984
+    ep 3/10 loss=1.2735 bpc=1.8373 theta=12.360 w=984
+    ep 4/10 loss=1.1899 bpc=1.7166 theta=13.200 w=984
+    ep 5/10 loss=1.0632 bpc=1.5339 theta=12.480 w=984
+    ep 6/10 loss=1.1597 bpc=1.6731 theta=13.080 w=984
+    ep 7/10 loss=1.1350 bpc=1.6374 theta=11.880 w=984
+    ep 8/10 loss=1.0832 bpc=1.5627 theta=13.080 w=984
+    ep 9/10 loss=1.0550 bpc=1.5220 theta=12.480 w=984
+    ep 10/10 loss=1.1726 bpc=1.6917 theta=12.600 w=984
+    GATE rejected mean=+0.157 worst=+0.381 -> rollback
