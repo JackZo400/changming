@@ -2,7 +2,14 @@
 
 照 CM-2 v2 §3.4.1（θ 对偶控制）、§5.3（3% 候选准入）、§6.5（三臂）、§6.6（机制消融定位）。
 """
-import argparse, copy, glob, json, os, time
+import argparse
+import copy
+import glob
+import hashlib
+import json
+import math
+import os
+import time
 import tempfile
 from pathlib import Path
 
@@ -33,7 +40,7 @@ def save_report(path, report):
     tmp = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
     try:
         with tmp:
-            json.dump(report, tmp, indent=1, ensure_ascii=False)
+            json.dump(report, tmp, indent=1, ensure_ascii=False, allow_nan=False)
         os.replace(tmp.name, path)
     finally:
         Path(tmp.name).unlink(missing_ok=True)
@@ -46,7 +53,7 @@ def _softmax(z):
 
 
 class SlotMem:
-    """§3.4.1：θ 对偶控制 + 超预算显式退化（记 rejected_by_budget）+ LRU 淘汰"""
+    """§3.4.1：θ 对偶控制 + 超预算显式退化（记 rejected_by_budget）+ 按写入时间淘汰"""
 
     def __init__(self, S, H, rho, total_budget, theta0=3.0, alpha=0.08, beta=0.04):
         self.S, self.H = S, H
@@ -54,7 +61,6 @@ class SlotMem:
         self.HB = np.zeros((S, H), np.float32)
         self.y = np.zeros(S, np.int64)
         self.n = 0
-        self.ptr = 0
         self.rho, self.theta = rho, theta0
         self.alpha, self.beta = alpha, beta
         self.tmin, self.tmax = 0.05, 20.0
@@ -67,7 +73,7 @@ class SlotMem:
     def write(self, hs_flat, ce_flat, y_flat):
         """hs_flat (N,H), ce_flat (N,) nats, y_flat (N,)
 
-        返回答**候选数**（超过 θ 的条数，截断前）——§3.4.1 的 w_t 指这个，
+        返回候选数（超过 θ 的条数，截断前）——§3.4.1 的 w_t 指这个，
         否则 cap 一卡死 w 永远 ≤ 预算、θ 单调降到下界。
         """
         N = len(ce_flat)
@@ -101,7 +107,7 @@ class SlotMem:
             self.y[j] = y_flat[i]
             self.cnt += 1
             self.age[j] = self.cnt
-        self.stat["written"] += len(sel)
+            self.stat["written"] += 1
         return cand
 
     def freeze_old(self, frac):
@@ -126,36 +132,47 @@ class SlotMem:
 
 
 def _batch(x, B, T, rng):
-    idx = rng.integers(0, len(x) - T - 1, size=B)
+    idx = rng.integers(0, len(x) - T, size=B)
     xs = np.stack([x[i : i + T] for i in idx])
     ys = np.stack([x[i + 1 : i + T + 1] for i in idx])
     return xs, ys
+
+
+def steps_per_epoch(train_bytes, batch_size, window=T_DOM):
+    return max(1, train_bytes // (batch_size * window))
+
+
+def replay_counts(batch_size, fraction, domains, step):
+    """Distribute odd remainders by rotation without changing the batch size."""
+    if not domains or fraction == 0:
+        return []
+    total = max(1, round(batch_size * fraction))
+    if not 0 <= fraction < 1 or total >= batch_size:
+        raise ValueError("回放比例必须为新域留出样本")
+    each, extra = divmod(total, domains)
+    return [each + int((i - step) % domains < extra) for i in range(domains)]
 
 
 def train(p, x, mem, cfg, rng, replay=None):
     """replay: 旧域训练字节列表；按 cfg['replay'] 比例混进每个 batch（CM-2 §5.3 等量回放）"""
     B, T, lr, epochs = cfg["B"], T_DOM, cfg["lr"], cfg["epochs"]
     rf = cfg.get("replay", 0.5) if replay else 0.0
-    kpre = len(replay) if replay else 1
-    nb_old = 0 if rf <= 0 else max(kpre, int(round(B * rf)))
-    nb_new = B - nb_old
+    replay = replay or []
     keys = list(p)
     m = {k: np.zeros_like(p[k]) for k in keys}
     v = {k: np.zeros_like(p[k]) for k in keys}
     step = 0
-    nper = max(1, len(x) // (B * T))
+    nper = steps_per_epoch(len(x), B, T)
     for ep in range(epochs):
         for _ in range(nper):
-            xs, ys = _batch(x, nb_new, T, rng)
-            if nb_old > 0 and replay:
-                k = len(replay)
-                per = max(1, nb_old // k)
-                xo_l, yo_l = [], []
-                for rp in replay:
-                    a1, a2 = _batch(rp, per, T, rng)
-                    xo_l.append(a1); yo_l.append(a2)
-                xs = np.concatenate([xs] + xo_l, axis=0)
-                ys = np.concatenate([ys] + yo_l, axis=0)
+            counts = replay_counts(B, rf, len(replay), step)
+            xs, ys = _batch(x, B - sum(counts), T, rng)
+            if counts:
+                batches = [(xs, ys)] + [
+                    _batch(old, count, T, rng) for old, count in zip(replay, counts) if count
+                ]
+                xs = np.concatenate([pair[0] for pair in batches])
+                ys = np.concatenate([pair[1] for pair in batches])
             logits, hs, ex = forward(p, xs)
             loss, dlogits = ce_loss(logits, ys)
             g = backward(p, xs, ys, hs, ex, dlogits)
@@ -222,121 +239,133 @@ def eval_bpc(p, x, mem=None, T=T_DOM, bs=64, lam=0.35, k=8):
     return tot / cnt / np.log(2), (tot_m / cnt / np.log(2)) if use_mem else float("nan")
 
 
-def run_arm(name, doms, cfg, seed):
+def assess_gate(before, after, baseline, new_domain, cfg):
+    """Compare the candidate with both the snapshot and each domain's first committed score."""
+    if not all(math.isfinite(x) and x > 0 for x in before.values()) or not all(
+            math.isfinite(x) and x >= 0 for x in after.values()):
+        return {"rejected": True, "reason": "invalid_bpc"}
+    old = [name for name in before if name != new_domain]
+    relative = {name: (after[name] - before[name]) / before[name] for name in old}
+    cumulative = [(after[name] - baseline[name]) / baseline[name] for name in old]
+    gain = (before[new_domain] - after[new_domain]) / before[new_domain]
+    worst, cum_worst = max(relative.values()), max(cumulative)
+    # Never use rounded display values to decide a boundary case.
+    rejected = gain <= 0 or any(
+        after[key] > before[key] * (1 + cfg["gate_worst"])
+        or after[key] > baseline[key] * (1 + cfg["gate_cum"])
+        for key in old
+    )
+    return {"per_domain": [{"domain": key, "before": before[key], "after": after[key],
+                            "rel": relative[key], "baseline": baseline[key]} for key in old],
+            "mean_rel": sum(relative.values()) / len(old), "worst_rel": worst,
+            "cum_worst": cum_worst, "new_gain": gain, "rejected": bool(rejected)}
+
+
+def memory_stats(mem):
+    if mem is None:
+        return dict(theta=None, written=0, budget_rejected=0, frozen_rejected=0, evicted=0, slots=0)
+    return dict(mem.stat, slots=mem.n, theta=round(mem.theta, 3))
+
+
+def parameter_scores(params, validation):
+    return {name: float(eval_bpc(params, x)[0]) for name, x in validation}
+
+
+def evaluate(params, mem, validation):
+    row = []
+    for name, x in validation:
+        bpc, mixed = eval_bpc(params, x, mem)
+        has_slots = mem is not None and mem.n > 0
+        if not math.isfinite(bpc) or (has_slots and not math.isfinite(mixed)):
+            raise ValueError(f"{name} 评测值无效")
+        row.append(dict(domain=name, bpc=float(bpc), bpc_mem=float(mixed) if has_slots else None))
+    return row
+
+
+def gated_update(params, mem, rng, train_data, replay, validation, baseline, cfg):
+    """Only a passing attempt replaces the caller's snapshot, including its RNG."""
+    current = validation[-1][0]
+    before = parameter_scores(params, validation)
+    attempts = []
+    for scale in (1.0, 0.5):
+        trial = {key: value.copy() for key, value in params.items()}
+        trial_mem, trial_rng = copy.deepcopy(mem), copy.deepcopy(rng)
+        options = dict(cfg, lr=cfg["lr"] * scale)
+        train(trial, train_data, trial_mem, options, trial_rng, replay)
+        after = parameter_scores(trial, validation)
+        result = assess_gate(before, after, baseline, current, cfg)
+        attempts.append(dict(result, lr=options["lr"], memory=memory_stats(trial_mem)))
+        if not result["rejected"]:
+            params, mem, rng = trial, trial_mem, trial_rng
+            break
+    action = "rollback" if result["rejected"] else ("accept_retry" if len(attempts) > 1 else "accept")
+    gate = dict(result, stage=current, retry=len(attempts) > 1, action=action, attempts=attempts)
+    print(f"    GATE {current} attempts={len(attempts)} -> {action}", flush=True)
+    return params, mem, rng, gate
+
+
+def sample_info(x):
+    return {"bytes": len(x), "sha256": hashlib.sha256(x.astype(np.uint8).tobytes()).hexdigest()}
+
+
+def run_arm(name, doms, cfg, seed, holdout=()):
+    cfg = {"d": 32, "H": 128, "gate_worst": 0.10, "gate_cum": 0.15,
+           "replay": 0.5, "freeze": 0.0, "anchor_lam": 0.0, **cfg}
+    if name in ("A1", "A2p"):
+        cfg["replay"] = 0.0
+    if name == "A4" and not cfg["anchor_lam"] > 0:
+        raise ValueError("A4 需要正的 --anchor-lam")
     rng = np.random.default_rng(seed)
-    V, d, H = 256, cfg.get("d", 32), cfg.get("H", 128)
-    p = init_params(V, d, H, seed=seed)
-    mem = None if name == "A1" else SlotMem(cfg["S"], H, cfg["rho"],
-                                            int(cfg["rho"] * len(doms[0][1]) * cfg["epochs"]))
-    ckdir = os.path.join(cfg["out"], name)
-    os.makedirs(ckdir, exist_ok=True)
-    log = {"arm": name, "seed": seed,
-           "cfg": {"B": cfg["B"], "epochs": cfg["epochs"], "lr": cfg["lr"], "S": cfg["S"], "rho": cfg["rho"], "replay": cfg.get("replay", 0.0)},
-           "stages": [], "gate": []}
-    matrix = []
-    replay = []
-    base = {}
-    for di, (dname, xtr, xval) in enumerate(doms):
-        snap = {k: v.copy() for k, v in p.items()}
-        msnap = copy.deepcopy(mem) if mem else None
-        t0 = time.time()
-        print(f"  [{name}] stage {di+1}/{len(doms)} = {dname} train={len(xtr)} val={len(xval)}"
-              f"{' replay=%ddom' % len(replay) if replay and name != 'A1' else ''}", flush=True)
-        cfg["anchor_ref"] = snap if (cfg.get("anchor_lam", 0.0) > 0 and di > 0) else None
-        if not (name == "A1" and di > 0):
-            train(p, xtr, mem, cfg, rng, replay if (replay and name != "A1") else None)
-        replay.append(xtr)
-        dt = time.time() - t0
+    p = init_params(256, cfg["d"], cfg["H"], seed=seed)
+    budget = int(cfg["rho"] * len(doms[0][1]) * cfg["epochs"])
+    mem = None if name == "A1" else SlotMem(cfg["S"], cfg["H"], cfg["rho"], budget)
+    ckdir = Path(cfg["out"]) / name
+    ckdir.mkdir(parents=True, exist_ok=True)
+    settings = {key: value for key, value in cfg.items() if key not in ("out", "anchor_ref")}
+    log = {"arm": name, "seed": seed, "protocol": 2, "cfg": settings,
+           "domains": [{"name": dn, "train": sample_info(tr), "validation": sample_info(va)}
+                       for dn, tr, va in doms],
+           "stages": [], "gate": [], "matrix": []}
+    replay, baseline = [], {}
+    for di, (dname, xtr, _) in enumerate(doms):
+        started = time.monotonic()
         scope = len(doms) if name == "A1" else di + 1
-        row = []
-        for dj in range(scope):
-            dn2, _, xv2 = doms[dj]
-            b, bm = eval_bpc(p, xv2, mem)
-            row.append({"domain": dn2, "bpc": round(b, 4), "bpc_mem": (round(bm, 4) if bm == bm else None)})
-        rec = {"stage": dname, "sec": round(dt, 1), "row": row,
-               "theta": (round(mem.theta, 3) if mem else None),
-               "written": (mem.stat["written"] if mem else 0),
-               "budget_rejected": (mem.stat["budget_rejected"] if mem else 0),
-               "evicted": (mem.stat["evicted"] if mem else 0),
-               "slots": (mem.n if mem else 0)}
+        validation = [(dn, va) for dn, _, va in doms[:scope]]
+        print(f"  [{name}] stage {di+1}/{len(doms)} = {dname} train={len(xtr)}", flush=True)
+        options = dict(cfg)
+        if cfg["anchor_lam"] > 0 and di > 0:
+            options["anchor_ref"] = {k: v.copy() for k, v in p.items()}
+
+        committed = True
         if name == "A3" and di > 0:
-            def gate_check(pp):
-                deg = []
-                for dj in range(di):
-                    dn2, _, xv2 = doms[dj]
-                    before = eval_bpc(snap, xv2)[0]
-                    after = eval_bpc(pp, xv2)[0]
-                    deg.append({"domain": dn2, "before": round(before, 4), "after": round(after, 4),
-                                "rel": round((after - before) / before, 4)})
-                mean_rel = float(np.mean([x["rel"] for x in deg]))
-                worst = float(max(x["rel"] for x in deg))
-                cum = []
-                for dj in range(di):
-                    b0 = base.get(doms[dj][0])
-                    if b0:
-                        cum.append((deg[dj]["after"] - b0) / b0)
-                cum_worst = float(max(cum)) if cum else 0.0
-                nb_new = eval_bpc(snap, xval)[0]
-                na_new = eval_bpc(pp, xval)[0]
-                gain = float((nb_new - na_new) / nb_new)
-                rej = bool(worst > cfg.get("gate_worst", 0.10) or cum_worst > cfg.get("gate_cum", 0.15) or gain <= 0.0)
-                return {"per_domain": deg, "mean_rel": round(mean_rel, 4),
-                        "worst_rel": round(worst, 4), "cum_worst": round(cum_worst, 4),
-                        "new_gain": round(gain, 4), "rejected": rej}
+            p, mem, rng, gate = gated_update(p, mem, rng, xtr, replay, validation, baseline, options)
+            log["gate"].append(gate)
+            committed = not gate["rejected"]
+        elif di == 0 or name != "A1":
+            train(p, xtr, mem, options, rng, replay)
 
-            def cur_row(pp):
-                out = []
-                for dn2, _, xv2 in doms[: di + 1]:
-                    b, bm = eval_bpc(pp, xv2, mem)
-                    out.append({"domain": dn2, "bpc": round(b, 4), "bpc_mem": (round(bm, 4) if bm == bm else None)})
-                return out
-
-            gate = gate_check(p)
-            print(f"    GATE worst={gate['worst_rel']:+.3f} cum={gate['cum_worst']:+.3f} gain={gate['new_gain']:+.3f}"
-                  f" -> {'reject, retry lr/2' if gate['rejected'] else 'accept'}", flush=True)
-            if gate["rejected"]:
-                p = {k: v.copy() for k, v in snap.items()}
-                if mem:
-                    mem = copy.deepcopy(msnap)
-                cfg2 = dict(cfg); cfg2["lr"] = cfg["lr"] * 0.5
-                train(p, xtr, mem, cfg2, rng, replay if (replay and name != "A1") else None)
-                g2 = gate_check(p); g2["retry"] = True
-                print(f"    GATE retry worst={g2['worst_rel']:+.3f} cum={g2['cum_worst']:+.3f} gain={g2['new_gain']:+.3f}"
-                      f" -> {'rollback' if g2['rejected'] else 'accept_retry'}", flush=True)
-                if g2["rejected"]:
-                    p = snap
-                    if mem:
-                        mem = copy.deepcopy(msnap)
-                    g2["action"] = "rollback"
-                    row = cur_row(p)
-                else:
-                    g2["action"] = "accept_retry"
-                    row = cur_row(p)
-                    for dj in range(di + 1):
-                        base[doms[dj][0]] = row[dj]["bpc"]
-                gate = g2
-            else:
-                gate["action"] = "accept"
-                for dj in range(di + 1):
-                    base[doms[dj][0]] = row[dj]["bpc"]
-            rec["row"] = row
-            log["gate"].append({"stage": dname, **gate})
-        if name != "A3" or di == 0 or gate.get("action") == "accept":
-            for dj in range(len(row)):
-                base.setdefault(row[dj]["domain"], row[dj]["bpc"])
-        if mem and di < len(doms) - 1 and cfg.get("freeze", 0.0) > 0:
-            kfz = mem.freeze_old(cfg["freeze"])
-            rec["frozen_added"] = kfz
-        matrix.append(row)
-        rec["row"] = row
+        row = evaluate(p, mem, validation)
+        # A rejected domain remains a validation target, never a replay source.
+        baseline[dname] = row[di]["bpc"]
+        rec = {"stage": dname, "row": row, "replay_sources": len(replay), **memory_stats(mem)}
+        if committed and name != "A1":
+            if cfg["replay"] > 0:
+                replay.append(xtr)
+            if di < len(doms) - 1 and cfg["freeze"] > 0:
+                rec["frozen_added"] = mem.freeze_old(cfg["freeze"])
+        rec["sec"] = round(time.monotonic() - started, 3)
+        log["matrix"].append(row)
         log["stages"].append(rec)
-        np.savez(os.path.join(ckdir, f"params_s{di}.npz"), **p)
+        np.savez(ckdir / f"params_s{di}.npz", **p)
         if mem:
-            np.savez(os.path.join(ckdir, f"mem_s{di}.npz"), H=mem.HB[: mem.n], y=mem.y[: mem.n])
-            np.save(os.path.join(ckdir, "theta.npy"), np.array(mem.theta_trace))
-        save_report(os.path.join(ckdir, "log.json"), log)
-    log["matrix"] = matrix
-    save_report(os.path.join(ckdir, "log.json"), log)
+            np.savez(ckdir / f"mem_s{di}.npz", H=mem.HB[:mem.n], y=mem.y[:mem.n],
+                     frozen=mem.frozen[:mem.n], age=mem.age[:mem.n])
+            np.save(ckdir / "theta.npy", np.array(mem.theta_trace))
+        save_report(ckdir / "log.json", log)
+    if holdout:
+        log["holdout"] = evaluate(p, mem, holdout)
+        log["holdout_inputs"] = {dn: sample_info(data) for dn, data in holdout}
+        save_report(ckdir / "log.json", log)
     return log
 
 
@@ -345,10 +374,14 @@ DOMAINS = [("py_twisted", "/usr/lib/python3/dist-packages/twisted", "*.py"),
            ("py_numpy", "/usr/lib/python3/dist-packages/numpy", "*.py")]
 
 
+def validation_bytes(size):
+    return max(T_DOM * 8, min(16000, int(size * 0.1)))
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--quick", action="store_true")
-    ap.add_argument("--arm", default="A1,A2,A3")
+    ap.add_argument("--arm", default="A1,A2,A3", help="A1 冻结，A2p 无回放，A2 回放，A3 闸门，A4 锚定")
     ap.add_argument("--out", default="out")
     ap.add_argument("--epochs", type=int, default=10)
     ap.add_argument("--hidden", type=int, default=384)
@@ -360,6 +393,8 @@ def main():
     ap.add_argument("--freeze", type=float, default=0.0)
     ap.add_argument("--anchor-lam", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=20261202)
+    ap.add_argument("--holdout-bytes", type=int, default=0,
+                    help="额外保留每域末尾的字节，仅在全部阶段完成后评测")
     ap.add_argument("--check-data", action="store_true", help="只检查语料，不训练、不写文件")
     for name, default_root, _ in DOMAINS:
         ap.add_argument("--" + name.replace("_", "-") + "-root", default=default_root)
@@ -367,8 +402,15 @@ def main():
     arms = [arm.strip() for arm in a.arm.split(",")]
     if any(not arm.isidentifier() for arm in arms) or len(set(arms)) != len(arms):
         ap.error("--arm 需要互不重复的实验名称，如 A1,A2,A2p,A3")
+    if "A4" in arms and a.anchor_lam <= 0:
+        ap.error("A4 需要正的 --anchor-lam")
     if min(a.hidden, a.dim, a.epochs, a.bytes) <= 0 or a.seed < 0:
         ap.error("模型维度、轮数和字节数必须为正，种子不能为负")
+    if a.holdout_bytes and a.holdout_bytes < T_DOM + 1:
+        ap.error("--holdout-bytes 需为 0 或至少 65")
+    if not 0 <= a.freeze <= 1 or not all(math.isfinite(x) and x >= 0
+                                       for x in (a.gate_worst, a.gate_cum, a.anchor_lam)):
+        ap.error("冻结比例须在 [0, 1] 内，阈值和锚定强度须为非负有限数")
     nb = 20_000 if a.quick else a.bytes
     cfg = dict(B=16 if a.quick else 64, epochs=(2 if a.quick else a.epochs),
                lr=3e-3, S=2500, rho=1e-4, out=a.out, bytes=nb,
@@ -376,23 +418,30 @@ def main():
                gate_worst=a.gate_worst, gate_cum=a.gate_cum, freeze=a.freeze, anchor_lam=a.anchor_lam)
     if not 0 <= a.replay <= 1 or round(cfg["B"] * a.replay) >= cfg["B"]:
         ap.error("--replay 必须在 [0, 1) 内且至少留一个新域样本")
-    doms = []
+    doms, holdout = [], []
     for name, _, suf in DOMAINS:
         root = getattr(a, name + "_root")
-        x = load_domain(root, nb, suf)
-        nv = max(T_DOM * 8, min(16000, int(len(x) * 0.1)))
+        x = load_domain(root, nb + a.holdout_bytes, suf)
+        if a.holdout_bytes:
+            if len(x) != nb + a.holdout_bytes:
+                ap.error(f"{name} 字节数不足以同时提供指定语料和封存集")
+            holdout.append((name, x[nb:]))
+            x = x[:nb]
+        nv = validation_bytes(len(x))
         tr, va = x[:-nv], x[-nv:]
-        if len(tr) < T_DOM + 2:
+        if len(tr) < T_DOM + 1:
             option = "--" + name.replace("_", "-") + "-root"
             ap.error(f"{name} 语料不足：{root} ({suf}) 读到 {len(x)} 字节，"
-                     f"至少需要 {nv + T_DOM + 2} 字节。检查 {option} 和 --bytes")
+                     f"至少需要 {nv + T_DOM + 1} 字节。检查 {option} 和 --bytes")
         doms.append((name, tr, va))
         print(f"domain {name}: {len(x)} bytes train={len(tr)} val={len(va)}", flush=True)
     if a.check_data:
         return
     os.makedirs(a.out, exist_ok=True)
     for arm in arms:
-        log = run_arm(arm, doms, cfg, seed=a.seed)
+        # 多臂对比时，锚定强度仅作用于 A4，避免改变其他对照组。
+        options = dict(cfg, anchor_lam=0.0) if "A4" in arms and arm != "A4" else cfg
+        log = run_arm(arm, doms, options, seed=a.seed, holdout=holdout)
         save_report(os.path.join(cfg["out"], f"{arm}.json"), log)
 
 

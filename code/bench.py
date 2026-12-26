@@ -1,20 +1,42 @@
-import time, numpy as np
+"""Time a single batch of forward/backward work, without updating the weights."""
+import argparse
+from pathlib import Path
+import sysconfig
+import time
+
+import numpy as np
+
 from model import init_params, forward, ce_loss, backward
-from run import load_domain
-x = load_domain("/usr/lib/python3.14/asyncio", 800000)
-p = init_params(256, 64, 640, seed=1)
-n = sum(v.size for v in p.values())
-B, T = 64, 64
-rng = np.random.default_rng(0)
-starts = rng.integers(0, len(x)-T-2, size=B)
-xb = np.stack([x[s:s+T] for s in starts]); yb = np.stack([x[s+1:s+T+1] for s in starts])
-N = 15
-t0 = time.time()
-for i in range(N):
-    logits, hs, ex = forward(p, xb)
-    loss, dl = ce_loss(logits, yb)
-    g = backward(p, xb, yb, hs, ex, dl)
-dt = (time.time()-t0)/N
-spe = int(len(x)*0.9)//B
-print(f"params={n} {dt*1000:.1f} ms/step loss={loss:.4f} steps/ep={spe} ep={dt*spe/60:.1f}min")
-print(f"20ep*7runs = {dt*spe*20*7*1.15/3600:.1f} h")
+from run import T_DOM, _batch, load_domain, steps_per_epoch, validation_bytes
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path(sysconfig.get_path("stdlib")) / "asyncio")
+    parser.add_argument("--bytes", type=int, default=800_000)
+    parser.add_argument("--hidden", type=int, default=640)
+    parser.add_argument("--iterations", type=int, default=15)
+    args = parser.parse_args()
+    if min(args.bytes, args.hidden, args.iterations) <= 0:
+        parser.error("参数必须为正整数")
+    data = load_domain(args.root, args.bytes)
+    train = data[:-validation_bytes(len(data))]
+    if len(train) <= T_DOM:
+        parser.error(f"{args.root} 中的 Python 源码不足")
+    params = init_params(256, 64, args.hidden, seed=1)
+    batch_size = 64
+    x, y = _batch(train, batch_size, T_DOM, np.random.default_rng(0))
+    start = time.perf_counter()
+    for _ in range(args.iterations):
+        logits, hs, ex = forward(params, x)
+        loss, dl = ce_loss(logits, y)
+        backward(params, x, y, hs, ex, dl)
+    seconds = (time.perf_counter() - start) / args.iterations
+    steps = steps_per_epoch(len(train), batch_size)
+    print(f"params={sum(v.size for v in params.values())} train_bytes={len(train)} "
+          f"{seconds * 1000:.1f} ms/step loss={loss:.4f} steps/ep={steps} "
+          f"forward+backward={seconds * steps:.2f}s/ep")
+
+
+if __name__ == "__main__":
+    main()

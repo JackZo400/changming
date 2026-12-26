@@ -26,7 +26,13 @@ def read_result(path):
         raise ValueError("无效的 bpc_mem 或 replay")
     if not isinstance(data["arm"], str):
         raise ValueError("无效的 arm")
-    return dict(run=path.parent.name, arm=data["arm"], seed=data["seed"], replay=replay,
+    # 旧档缺少阈值、数据指纹等字段，不能仅凭回放比例混合求均值。
+    group = None
+    if data.get("protocol") == 2 and data.get("domains"):
+        group = json.dumps([data["arm"], data["cfg"], data["domains"], data.get("holdout_inputs")],
+                           sort_keys=True)
+    return dict(run=path.parent.name, arm=data["arm"], seed=int(data["seed"]), replay=replay,
+                group=group,
                 bpc=bpc, bmem=bmem, written=int(final.get("written") or 0),
                 evicted=int(final.get("evicted") or 0))
 
@@ -42,19 +48,23 @@ def print_table(rows):
         bm = " ".join(fmt(x) for x in r["bmem"])
         print(f"{r['run']:22s} {str(r['arm']):4s} {str(r['seed']):9s} {str(r['replay']):>4s}  {bpc:22s} {bm:24s} {r['written']:5d} {r['evicted']:4d}")
 
-    # 同一臂+回放比跨种子的均值/极差
-    print("\n按 (arm, replay) 归并：")
+    print("\n仅合并协议 2 中配置和语料一致的不同种子，历史表格请用 audit_tables.py 核对。")
     groups = {}
-    for r in rows:
-        if r["arm"] == "A1":
+    for row in rows:
+        if row["group"]:
+            groups.setdefault(row["group"], []).append(row)
+    for members in groups.values():
+        if len(members) < 2:
             continue
-        groups.setdefault((r["arm"], r["replay"]), []).append(r)
-    for k, v in sorted(groups.items(), key=lambda kv: (str(kv[0][0]), kv[0][1] or 0)):
-        if len(v) < 2:
+        names = ", ".join(r["run"] for r in members)
+        if len({r["seed"] for r in members}) != len(members):
+            print(f"  {names} 含重复种子，跳过归并", file=sys.stderr)
             continue
-        for i, dom in enumerate(["py_twisted", "c_headers", "py_numpy"]):
-            xs = [r["bpc"][i] for r in v]
-            print(f"  {k[0]} rf={k[1]} {dom:11s} mean={sum(xs)/len(xs):.3f} min={min(xs):.3f} max={max(xs):.3f} n={len(xs)}")
+        print(f"  {members[0]['arm']} {names}")
+        for i, domain in enumerate(["py_twisted", "c_headers", "py_numpy"]):
+            xs = [row["bpc"][i] for row in members]
+            print(f"  {domain:11s} mean={sum(xs)/len(xs):.3f} min={min(xs):.3f} "
+                  f"max={max(xs):.3f} n={len(xs)}")
 
 
 def main():
