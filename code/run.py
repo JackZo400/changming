@@ -3,6 +3,9 @@
 照 CM-2 v2 §3.4.1（θ 对偶控制）、§5.3（3% 候选准入）、§6.5（三臂）、§6.6（机制消融定位）。
 """
 import argparse, copy, glob, json, os, time
+import tempfile
+from pathlib import Path
+
 import numpy as np
 from model import init_params, forward, ce_loss, backward
 
@@ -14,13 +17,26 @@ def load_domain(root, nbytes, suffix="*.py"):
     buf = bytearray()
     for f in files:
         try:
-            buf += open(f, "rb").read()
+            with open(f, "rb") as source:
+                buf += source.read(nbytes - len(buf))
         except OSError:
             continue
         buf += b"\n"
         if len(buf) >= nbytes:
             break
     return np.frombuffer(bytes(buf[:nbytes]), dtype=np.uint8).astype(np.int64)
+
+
+def save_report(path, report):
+    """Replace a report only once its complete JSON is on disk."""
+    path = Path(path)
+    tmp = tempfile.NamedTemporaryFile(dir=path.parent, mode="w", encoding="utf-8", delete=False)
+    try:
+        with tmp:
+            json.dump(report, tmp, indent=1, ensure_ascii=False)
+        os.replace(tmp.name, path)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
 
 
 def _softmax(z):
@@ -318,9 +334,9 @@ def run_arm(name, doms, cfg, seed):
         if mem:
             np.savez(os.path.join(ckdir, f"mem_s{di}.npz"), H=mem.HB[: mem.n], y=mem.y[: mem.n])
             np.save(os.path.join(ckdir, "theta.npy"), np.array(mem.theta_trace))
-        json.dump(log, open(os.path.join(ckdir, "log.json"), "w"), indent=1, ensure_ascii=False)
+        save_report(os.path.join(ckdir, "log.json"), log)
     log["matrix"] = matrix
-    json.dump(log, open(os.path.join(ckdir, "log.json"), "w"), indent=1, ensure_ascii=False)
+    save_report(os.path.join(ckdir, "log.json"), log)
     return log
 
 
@@ -344,23 +360,40 @@ def main():
     ap.add_argument("--freeze", type=float, default=0.0)
     ap.add_argument("--anchor-lam", type=float, default=0.0)
     ap.add_argument("--seed", type=int, default=20261202)
+    ap.add_argument("--check-data", action="store_true", help="只检查语料，不训练、不写文件")
+    for name, default_root, _ in DOMAINS:
+        ap.add_argument("--" + name.replace("_", "-") + "-root", default=default_root)
     a = ap.parse_args()
+    arms = [arm.strip() for arm in a.arm.split(",")]
+    if any(not arm.isidentifier() for arm in arms) or len(set(arms)) != len(arms):
+        ap.error("--arm 需要互不重复的实验名称，如 A1,A2,A2p,A3")
+    if min(a.hidden, a.dim, a.epochs, a.bytes) <= 0 or a.seed < 0:
+        ap.error("模型维度、轮数和字节数必须为正，种子不能为负")
     nb = 20_000 if a.quick else a.bytes
     cfg = dict(B=16 if a.quick else 64, epochs=(2 if a.quick else a.epochs),
                lr=3e-3, S=2500, rho=1e-4, out=a.out, bytes=nb,
                H=a.hidden, d=a.dim, replay=a.replay,
                gate_worst=a.gate_worst, gate_cum=a.gate_cum, freeze=a.freeze, anchor_lam=a.anchor_lam)
-    os.makedirs(a.out, exist_ok=True)
+    if not 0 <= a.replay <= 1 or round(cfg["B"] * a.replay) >= cfg["B"]:
+        ap.error("--replay 必须在 [0, 1) 内且至少留一个新域样本")
     doms = []
-    for name, root, suf in DOMAINS:
+    for name, _, suf in DOMAINS:
+        root = getattr(a, name + "_root")
         x = load_domain(root, nb, suf)
         nv = max(T_DOM * 8, min(16000, int(len(x) * 0.1)))
         tr, va = x[:-nv], x[-nv:]
+        if len(tr) < T_DOM + 2:
+            option = "--" + name.replace("_", "-") + "-root"
+            ap.error(f"{name} 语料不足：{root} ({suf}) 读到 {len(x)} 字节，"
+                     f"至少需要 {nv + T_DOM + 2} 字节。检查 {option} 和 --bytes")
         doms.append((name, tr, va))
         print(f"domain {name}: {len(x)} bytes train={len(tr)} val={len(va)}", flush=True)
-    for arm in a.arm.split(","):
+    if a.check_data:
+        return
+    os.makedirs(a.out, exist_ok=True)
+    for arm in arms:
         log = run_arm(arm, doms, cfg, seed=a.seed)
-        json.dump(log, open(os.path.join(cfg["out"], f"{arm}.json"), "w"), indent=1, ensure_ascii=False)
+        save_report(os.path.join(cfg["out"], f"{arm}.json"), log)
 
 
 if __name__ == "__main__":

@@ -1,9 +1,9 @@
 #!/bin/bash
 # 五组并行，每组单线程：A2′(回放0) + A2 rf0.2/0.5 各两个新种子
 set -u
-cd "$(dirname "$0")"
+cd "$(dirname "$0")" || exit 1
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMEXPR_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1
-mkdir -p logs
+mkdir -p logs || exit 1
 pids=()
 run() {  # run <logname> <outdir> <args...>
   local log="$1"; shift
@@ -19,3 +19,4 @@ run s1203_a2r050.log   out_s1203_A2r050   --arm A2 --replay 0.5 --seed 20261203
 fail=0
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
 echo "all done fail=$fail"
+exit "$fail"
