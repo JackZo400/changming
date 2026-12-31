@@ -4,6 +4,12 @@
 
 一篇论文，加上它背后跑过的代码和结果。写的是「一个有限状态的模型，能不能带着记忆一直活下去」这件事——不是造出持续智能，是把问题拆成能被证伪的几块，然后诚实地报告哪块没跑通。
 
+## Research focus · 研究方向
+
+长明（ChangMing，CM）是一系列探索持续学习、长期状态与自主成长型 AI 的研究实验。CM-2 是其中一个可复核的有限状态原型，关注记忆保存、受约束写入和持续学习机制，而不是宣称已实现自主成长或通用智能。
+
+ChangMing explores continual learning, persistent state and adaptive AI architectures. CM-2 is an experimental mechanism study, not a demonstrated autonomous general intelligence system.
+
 **作者**：赵佳琪（2026-12）
 
 - 论文：`paper/长明_v3.2_送审稿.pdf`（20 页，13 章 + 参考文献）
