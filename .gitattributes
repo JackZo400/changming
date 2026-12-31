@@ -1,0 +1,3 @@
+# Generated paper layout and figure; retain source scripts in language statistics.
+layout/paper.html linguist-generated=true
+paper/fig1.svg linguist-generated=true
